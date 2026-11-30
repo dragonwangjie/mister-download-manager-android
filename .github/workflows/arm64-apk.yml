@@ -65,11 +65,15 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.MDM_DEBUG_KEYSTORE_B64 }}
         run: |
-          mkdir -p "$HOME/.android"
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
-          chmod 600 "$HOME/.android/debug.keystore"
-          echo "keystore bytes: $(wc -c < "$HOME/.android/debug.keystore")"
-          # The signing certificate's fingerprint, fixed for every run: SHA1 3D:C5:82:02...
+          # AGP's debug signing looks for debug.keystore in the user home (and, depending on
+          # the version, under the Gradle user home too); write it to both so the build signs
+          # with the fixed key either way, then print the certificate to prove it is the key
+          # made once locally (SHA1 3D:C5:82:02...).
+          mkdir -p "$HOME/.android" "${GRADLE_USER_HOME:-$HOME/.gradle}/.android"
+          for d in "$HOME/.android" "${GRADLE_USER_HOME:-$HOME/.gradle}/.android"; do
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$d/debug.keystore"
+            chmod 600 "$d/debug.keystore"
+          done
           keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android \
             | grep -A2 "^Alias"
 
