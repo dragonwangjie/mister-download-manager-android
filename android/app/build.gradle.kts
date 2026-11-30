@@ -155,7 +155,7 @@ android {
         System.getenv("MDM_DEBUG_KEYSTORE")?.let { path ->
             val store = File(path)
             check(store.isFile) { "MDM_DEBUG_KEYSTORE names $path, which isn't there" }
-            create("debug") {
+            getByName("debug").apply {
                 storeFile = store
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
