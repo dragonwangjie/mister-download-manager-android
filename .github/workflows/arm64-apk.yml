@@ -57,28 +57,22 @@ jobs:
 
       # The fixed debug keystore: a later build installs over an earlier one only when the
       # signing certificate is the same, so every run signs with the key made once locally
-      # (secret MDM_DEBUG_KEYSTORE_B64). AGP's unconfigured debug signing regenerates a random
-      # key on each fresh runner, so the fixed file is injected the way Android Studio does.
+      # (secret MDM_DEBUG_KEYSTORE_B64). app/build.gradle.kts reads MDM_DEBUG_KEYSTORE and
+      # points the debug signingConfig at this file explicitly, so AGP never regenerates a
+      # random key.
       - name: Fixed debug keystore
         env:
           KEYSTORE_B64: ${{ secrets.MDM_DEBUG_KEYSTORE_B64 }}
         run: |
-          # The fixed debug keystore, made once locally with keytool (certificate SHA1
-          # 3D:C5:82:02:28:53:56:43:26:A6:9B:E8:6D:EF:8B:52:71:AD:E1:64). AGP's own debug
-          # signing (signingConfigs.debug without an explicit storeFile) regenerates a random
-          # key on every fresh runner, so instead we point AGP at the fixed file the same way
-          # Android Studio does: the android.injected.* properties in the user Gradle
-          # properties file. No project file is touched; the properties take effect for this
-          # build only.
-          mkdir -p "$HOME/.android" "$HOME/.gradle"
+          # The key was made once locally with keytool (certificate SHA1
+          # 3D:C5:82:02:28:53:56:43:26:A6:9B:E8:6D:EF:8B:52:71:AD:E1:64); its base64 is the
+          # MDM_DEBUG_KEYSTORE_B64 secret primary. Write the keystore to the runner, expose its
+          # path as MDM_DEBUG_KEYSTORE for the Gradle build, and print the certificate to prove
+          # which key the APK will be signed with.
+          mkdir -p "$HOME/.android"
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
           chmod 600 "$HOME/.android/debug.keystore"
-          {
-            echo "android.injected.androidKeyStoreFile=$HOME/.android/debug.keystore"
-            echo "android.injected.androidKeyStorePassword=android"
-            echo "android.injected.androidKeyAlias=androiddebugkey"
-            echo "android.injected.androidKeyPassword=android"
-          } >> "$HOME/.gradle/gradle.properties"
+          echo "MDM_DEBUG_KEYSTORE=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
           keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android \
             | grep -A2 "^Alias"
 

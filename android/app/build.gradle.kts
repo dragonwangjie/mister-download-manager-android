@@ -148,6 +148,23 @@ android {
                 enableV3Signing = true
             }
         }
+        // A fixed debug key when the build provides one (CI's MDM_DEBUG_KEYSTORE): the app's
+        // debug APKs then carry the same certificate on every run locked to the same base64 in
+        // the MDM_DEBUG_KEYSTORE_B64 secret, so a later build installs over an earlier one.
+        // Without the variable AGP falls back to its own generated debug key, as before.
+        System.getenv("MDM_DEBUG_KEYSTORE")?.let { path ->
+            val store = File(path)
+            check(store.isFile) { "MDM_DEBUG_KEYSTORE names $path, which isn't there" }
+            create("debug") {
+                storeFile = store
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
@@ -161,6 +178,9 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
+            if (System.getenv("MDM_DEBUG_KEYSTORE") != null) {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 
