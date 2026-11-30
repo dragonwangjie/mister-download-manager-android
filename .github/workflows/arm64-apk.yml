@@ -59,8 +59,8 @@ jobs:
       # later build can be installed over an earlier one. AGP's debug signing reads exactly
       # ~/.android/debug.keystore with the well-known password ("android"); the key was made
       # once with keytool and its base64 lives in the MDM_DEBUG_KEYSTORE_B64 secret. The secret
-      # is passed through an environment variable (never inlined in the shell), then verified
-      # by sha256 against the key made locally before the build signs with it.
+      # is passed through an environment variable (never inlined in the shell); the step prints
+      # the signing certificate's fingerprint, fixed for every run (SHA1 3D:C5:82:02...).
       - name: Fixed debug keystore
         env:
           KEYSTORE_B64: ${{ secrets.MDM_DEBUG_KEYSTORE_B64 }}
@@ -69,8 +69,9 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
           chmod 600 "$HOME/.android/debug.keystore"
           echo "keystore bytes: $(wc -c < "$HOME/.android/debug.keystore")"
-          echo "keystore sha256: $(sha256sum "$HOME/.android/debug.keystore" | cut -d' ' -f1)"
-          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android | grep -A1 Alias
+          # The signing certificate's fingerprint, fixed for every run: SHA1 3D:C5:82:02...
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android \
+            | grep -A2 "^Alias"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
