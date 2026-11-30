@@ -55,25 +55,30 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
-      # The fixed debug keystore, so every run signs the APK with the same certificate and a
-      # later build can be installed over an earlier one. AGP's debug signing reads exactly
-      # ~/.android/debug.keystore with the well-known password ("android"); the key was made
-      # once with keytool and its base64 lives in the MDM_DEBUG_KEYSTORE_B64 secret. The secret
-      # is passed through an environment variable (never inlined in the shell); the step prints
-      # the signing certificate's fingerprint, fixed for every run (SHA1 3D:C5:82:02...).
+      # The fixed debug keystore: a later build installs over an earlier one only when the
+      # signing certificate is the same, so every run signs with the key made once locally
+      # (secret MDM_DEBUG_KEYSTORE_B64). AGP's unconfigured debug signing regenerates a random
+      # key on each fresh runner, so the fixed file is injected the way Android Studio does.
       - name: Fixed debug keystore
         env:
           KEYSTORE_B64: ${{ secrets.MDM_DEBUG_KEYSTORE_B64 }}
         run: |
-          # AGP's debug signing looks for debug.keystore in the user home (and, depending on
-          # the version, under the Gradle user home too); write it to both so the build signs
-          # with the fixed key either way, then print the certificate to prove it is the key
-          # made once locally (SHA1 3D:C5:82:02...).
-          mkdir -p "$HOME/.android" "${GRADLE_USER_HOME:-$HOME/.gradle}/.android"
-          for d in "$HOME/.android" "${GRADLE_USER_HOME:-$HOME/.gradle}/.android"; do
-            printf '%s' "$KEYSTORE_B64" | base64 -d > "$d/debug.keystore"
-            chmod 600 "$d/debug.keystore"
-          done
+          # The fixed debug keystore, made once locally with keytool (certificate SHA1
+          # 3D:C5:82:02:28:53:56:43:26:A6:9B:E8:6D:EF:8B:52:71:AD:E1:64). AGP's own debug
+          # signing (signingConfigs.debug without an explicit storeFile) regenerates a random
+          # key on every fresh runner, so instead we point AGP at the fixed file the same way
+          # Android Studio does: the android.injected.* properties in the user Gradle
+          # properties file. No project file is touched; the properties take effect for this
+          # build only.
+          mkdir -p "$HOME/.android" "$HOME/.gradle"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          {
+            echo "android.injected.androidKeyStoreFile=$HOME/.android/debug.keystore"
+            echo "android.injected.androidKeyStorePassword=android"
+            echo "android.injected.androidKeyAlias=androiddebugkey"
+            echo "android.injected.androidKeyPassword=android"
+          } >> "$HOME/.gradle/gradle.properties"
           keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android \
             | grep -A2 "^Alias"
 
