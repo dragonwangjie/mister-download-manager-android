@@ -9,6 +9,10 @@
 name: Sync, build, release
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/sync-build-release.yml"
   schedule:
     - cron: "23 */6 * * *"
   workflow_dispatch:
