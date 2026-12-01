@@ -1,0 +1,137 @@
+# Syncs this mirror with upstream anefzaoui/misterdownloadmanager, builds the arm64 debug APK
+# of the `full` edition signed with the fixed key (secret MDM_DEBUG_KEYSTORE_B64), and uploads
+# the APK to a GitHub release.
+#
+# The mirror is a single-commit snapshot (no shared ancestry with upstream), so "sync" is: take
+# the upstream tree wholesale (git checkout FETCH_HEAD -- .), then re-apply this repository's
+# local patch (patches/debug-signing.patch) which pins the debug signing key. The patch file
+# lives in a path upstream never touches, so checkout keeps it.
+name: Sync, build, release
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-build-release
+  cancel-in-progress: false
+
+env:
+  NDK_VERSION: "28.2.13676358"
+  GRADLE_VERSION: "8.14.3"
+
+jobs:
+  sync-build-release:
+    name: Sync upstream, build APK, publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Sync upstream tree and re-apply local patch
+        run: |
+          set -euo pipefail
+          UPSTREAM=https://github.com/anefzaoui/misterdownloadmanager.git
+          git fetch "$UPSTREAM" main
+          # Replace the working tree with the upstream tree (keeps .git; files upstream does not
+          # have, like patches/, stay untouched).
+          git checkout FETCH_HEAD -- .
+          # Re-apply the local debug-signing patch. It applies cleanly to the current upstream
+          # file; if upstream changes that area the apply fails loudly and the run stops.
+          git apply --verbose patches/debug-signing.patch
+          # Commit the synced state on main.
+          git config user.name "dragonwangjie"
+          git config user.email "dragonwangjie@users.noreply.github.com"
+          git add -A
+          UPSTREAM_SHA=$(git rev-parse FETCH_HEAD)
+          if git diff --cached --quiet; then
+            echo "NO_CHANGES=1" >> "$GITHUB_ENV"
+            echo "Tree already matches upstream $UPSTREAM_SHA"
+          else
+            git commit -q -m "Sync upstream $UPSTREAM_SHA" -m "Automated mirror sync + local debug-signing patch"
+            echo "SYNCED=1" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Rust for Android
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      # The fixed debug keystore (certificate SHA1 49:07:17:AF:40:A8:77:9E:CE:8E:26:D8:B0:B0:73:0A:AC:80:28:57).
+      - name: Fixed debug keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.MDM_DEBUG_KEYSTORE_B64 }}
+        run: |
+          mkdir -p "$HOME/.android"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          echo "MDM_DEBUG_KEYSTORE=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android \
+            | grep -A2 "^Alias"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: arm64-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: arm64-cargo-
+
+      - name: Debug APK (full, arm64-v8a)
+        run: >
+          gradle -p android assembleFullDebug
+          -Pmdm.abis=arm64-v8a
+          -Pmdm.cargoProfile=android-ci
+          --no-daemon
+
+      - name: Collect APK
+        run: |
+          APK=$(find android/app/build/outputs/apk -name '*.apk' -print -quit)
+          test -n "$APK"
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          ls -lh "$APK"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK="$APK_PATH"
+          VER=$(grep -m1 '^version = ' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          SHA=$(git rev-parse --short HEAD)
+          TAG="v${VER}-auto-${SHA}"
+          # If the release already exists (previous run), update its assets instead of failing.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --title "Mister Download Manager $VER (arm64, auto)" \
+              --notes "Automated build from upstream mirror sync. Debug-signed APK (fixed key).
+- Upstream: anefzaoui/misterdownloadmanager
+- Package: com.misterdownloadmanager.android.debug
+- ABI: arm64-v8a"
+          fi
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          gh release view "$TAG" --json tagName,name,assets --jq '"\(.tagName) \(.assets[].name)"'
