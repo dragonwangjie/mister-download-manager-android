@@ -12,6 +12,8 @@ on:
   schedule:
     - cron: "23 */6 * * *"
   workflow_dispatch:
+    inputs:
+      none:
 
 permissions:
   contents: write
