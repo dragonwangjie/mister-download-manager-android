@@ -134,10 +134,7 @@ jobs:
           else
             gh release create "$TAG" "$APK" \
               --title "Mister Download Manager $VER (arm64, auto)" \
-              --notes "Automated build from upstream mirror sync. Debug-signed APK (fixed key).
-- Upstream: anefzaoui/misterdownloadmanager
-- Package: com.misterdownloadmanager.android.debug
-- ABI: arm64-v8a"
+              --notes "Automated build from upstream mirror sync. Debug-signed APK (fixed key). Upstream: anefzaoui/misterdownloadmanager. Package: com.misterdownloadmanager.android.debug. ABI: arm64-v8a."
           fi
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
           gh release view "$TAG" --json tagName,name,assets --jq '"\(.tagName) \(.assets[].name)"'

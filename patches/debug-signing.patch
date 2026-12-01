@@ -1,6 +1,6 @@
 --- a/android/app/build.gradle.kts
 +++ b/android/app/build.gradle.kts
-@@ -150,6 +150,23 @@
+@@ -148,6 +148,23 @@
                  enableV3Signing = true
              }
          }
@@ -33,3 +33,4 @@
 +            }
          }
      }
+ 
